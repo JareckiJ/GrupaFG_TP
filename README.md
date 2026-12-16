@@ -12,7 +12,7 @@ Aplikacja do przygotowywania **tabel porównawczych (TP)** ofert na roboty, mate
 - **Import z Excela**: eksport TP z SAP (`.xlsm`, arkusz „T.P.”) oraz formularz „TABELA PORÓWNAWCZA” (`.xls`/`.xlsx`). Oferenci trafiają do bazy kontrahentów.
 - **Baza podwykonawców i dostawców**: dane rejestrowe, osoby kontaktowe, branże, status kwalifikacji, ocena, blokada, historia ofert.
 - **Rejestry publiczne**:
-  - biała lista podatników VAT (MF/KAS, `wl-api.mf.gov.pl`): nazwa, adres, REGON, KRS, status VAT, rachunki bankowe, reprezentacja, identyfikator zapytania jako dowód weryfikacji; sprawdzenie rachunku z faktury,
+  - biała lista podatników VAT (MF/KAS, `wykazpodatnikowvat.mf.gov.pl/api`, adres można zmienić zmienną `TP_MF_URL`): nazwa, adres, REGON, KRS, status VAT, rachunki bankowe, reprezentacja, identyfikator zapytania jako dowód weryfikacji; sprawdzenie rachunku z faktury,
   - VIES: numer VAT UE kontrahentów zagranicznych,
   - KRS (`api-krs.ms.gov.pl`): skład organu, prokurenci, sposób reprezentacji, PKD.
 

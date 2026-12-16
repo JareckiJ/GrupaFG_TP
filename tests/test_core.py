@@ -93,3 +93,21 @@ def test_calc_and_exports():
         assert r["disc"] == 3000
         assert export_pdf.negotiation_pdf(r)[:4] == b"%PDF"
         assert export_docx.negotiation_docx(r)[:2] == b"PK"
+
+
+def test_mf_url_and_exception():
+    calls = []
+    resp = mock.Mock(status_code=200)
+    resp.json.return_value = {"exception": {"code": "WL-113", "message": "Pole 'NIP' ma nieprawidłową długość."}}
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        return resp
+
+    with mock.patch("gov_api.requests.get", side_effect=fake_get):
+        try:
+            gov_api.mf_search_nip("5252776636")
+            assert False
+        except gov_api.ApiError as e:
+            assert "WL-113" in str(e)
+    assert calls[0].startswith("https://wykazpodatnikowvat.mf.gov.pl/api/search/nip/5252776636?date=")

@@ -1,12 +1,13 @@
 """Integracje z rejestrami publicznymi.
 
-* Biała lista podatników VAT (Ministerstwo Finansów / KAS) – https://wl-api.mf.gov.pl
-  Bez klucza API. Limit: 100 zapytań wyszukujących dziennie z jednego IP (sprawdzenie rachunku – 5000).
+* Biała lista podatników VAT (Ministerstwo Finansów / KAS) – https://wykazpodatnikowvat.mf.gov.pl/api
+  (od 15.10.2026; stary adres wl-api.mf.gov.pl działał do 1.12.2026). Bez klucza API. Limit: 100 zapytań wyszukujących dziennie z jednego IP (sprawdzenie rachunku – 5000).
 * VIES (Komisja Europejska) – weryfikacja unijnego numeru VAT kontrahentów zagranicznych.
 * KRS (Ministerstwo Sprawiedliwości) – odpis aktualny: reprezentacja, sposób reprezentacji, PKD.
 """
 from __future__ import annotations
 
+import os
 import re
 from datetime import date
 
@@ -14,7 +15,9 @@ import requests
 
 import db
 
-MF_URL = "https://wl-api.mf.gov.pl"
+# Adres można nadpisać zmienną środowiskową TP_MF_URL (np. środowisko testowe:
+# https://wykazpodatnikowvat-test.mf.gov.pl/api).
+MF_URLS = [u for u in [os.environ.get("TP_MF_URL"), "https://wykazpodatnikowvat.mf.gov.pl/api", "https://wl-api.mf.gov.pl/api"] if u]
 VIES_URL = "https://ec.europa.eu/taxation_customs/vies/rest-api/ms/{cc}/vat/{num}"
 KRS_URL = "https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/{krs}?rejestr={rej}&format=json"
 TIMEOUT = 20
@@ -29,16 +32,35 @@ def _get(url: str) -> dict:
     try:
         r = requests.get(url, headers=HEADERS, timeout=TIMEOUT)
     except requests.RequestException as e:
-        raise ApiError(f"Brak połączenia z usługą: {e}") from e
+        raise _Unreachable(f"Brak połączenia z usługą: {e}") from e
     try:
         data = r.json()
     except ValueError:
         raise ApiError(f"Nieprawidłowa odpowiedź usługi (HTTP {r.status_code})")
-    if r.status_code >= 400:
-        msg = data.get("message") if isinstance(data, dict) else None
-        code = data.get("code") if isinstance(data, dict) else None
+    exc = data.get("exception") if isinstance(data, dict) else None
+    if r.status_code >= 400 or exc:
+        src = exc if isinstance(exc, dict) else (data if isinstance(data, dict) else {})
+        msg = src.get("message")
+        code = src.get("code")
         raise ApiError(f"{code or 'HTTP ' + str(r.status_code)}: {msg or 'błąd usługi'}")
     return data
+
+
+class _Unreachable(ApiError):
+    pass
+
+
+def _get_mf(path: str) -> dict:
+    """Odpytuje kolejne adresy API MF; przechodzi do następnego tylko przy braku połączenia."""
+    last = None
+    for base in MF_URLS:
+        try:
+            return _get(base.rstrip("/") + path)
+        except _Unreachable as e:
+            last = e
+    raise ApiError(
+        "Brak połączenia z API białej listy VAT (" + MF_URLS[0] + "). Sprawdź internet lub serwer proxy w firmie. Szczegóły: " + str(last)
+    )
 
 
 def parse_address(addr: str | None) -> dict:
@@ -69,7 +91,7 @@ def mf_search_nip(nip: str, on_date: str | None = None) -> dict:
     if not db.valid_nip(n):
         raise ApiError("Nieprawidłowy NIP (błędna suma kontrolna lub długość).")
     d = on_date or date.today().isoformat()
-    data = _get(f"{MF_URL}/api/search/nip/{n}?date={d}")
+    data = _get_mf(f"/search/nip/{n}?date={d}")
     res = data.get("result") or {}
     s = res.get("subject")
     if not s:
@@ -107,7 +129,7 @@ def mf_check_account(nip: str, account: str, on_date: str | None = None) -> dict
     if len(acc) != 26:
         raise ApiError("Numer rachunku musi mieć 26 cyfr (NRB).")
     d = on_date or date.today().isoformat()
-    data = _get(f"{MF_URL}/api/check/nip/{n}/bank-account/{acc}?date={d}")
+    data = _get_mf(f"/check/nip/{n}/bank-account/{acc}?date={d}")
     res = data.get("result") or {}
     return {"assigned": res.get("accountAssigned") == "TAK", "request_id": res.get("requestId"), "date": res.get("requestDateTime") or d}
 
