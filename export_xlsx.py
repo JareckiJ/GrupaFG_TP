@@ -138,9 +138,12 @@ def table_xlsx(rep: dict, t: dict) -> bytes:
     r += 2
     for i, a in enumerate(f["approvers"]):
         col = 2 + i * 2
-        ws.cell(row=r, column=col, value=a.get("role")).font = Font(bold=True)
-        ws.cell(row=r + 3, column=col, value="…………………………")
-        ws.cell(row=r + 4, column=col, value=a.get("name"))
+        ws.cell(row=r, column=col, value=(a.get("stage") or "").upper()).font = Font(bold=True, color="1F3A5F")
+        ws.cell(row=r + 1, column=col, value=a.get("role")).font = Font(bold=True)
+        ws.cell(row=r + 4, column=col, value="…………………………")
+        ws.cell(row=r + 5, column=col, value=a.get("name"))
+        if a.get("decision"):
+            ws.cell(row=r + 6, column=col, value=f"{a.get('decision')} {a.get('date') or ''}".strip())
     ws.column_dimensions["A"].width = 6
     ws.column_dimensions["B"].width = 48
     ws.column_dimensions["C"].width = 7

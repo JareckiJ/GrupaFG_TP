@@ -11,7 +11,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt, RGBColor
 
-from report_data import money, pct, qty
+from report_data import money, pct, qty, stage_groups
 
 HEAD = "1F3A5F"
 SUB = "E8EEF6"
@@ -177,16 +177,25 @@ def table_docx(rep: dict) -> bytes:
         _txt(c[0], a + ":", True, 9)
         _txt(c[1], b, a == "Wybrana oferta", 9)
     _para(d, "", space=18)
-    ap = f["approvers"]
-    if ap:
-        st = d.add_table(rows=3, cols=len(ap))
+    ap_all = f["approvers"]
+    for start in range(0, len(ap_all), 7):
+        ap = ap_all[start:start + 7]
+        st = d.add_table(rows=4, cols=len(ap))
+        st.style = "Table Grid"
+        for stage, i0, cnt in stage_groups(ap):
+            c = st.cell(0, i0)
+            if cnt > 1:
+                c = c.merge(st.cell(0, i0 + cnt - 1))
+            _txt(c, stage.upper(), True, 8, "c", "FFFFFF")
+            _shade(c, HEAD)
         for i, a in enumerate(ap):
-            _txt(st.cell(0, i), a.get("role") or "", True, 8, "c")
-            _txt(st.cell(1, i), "\n\n\n……………………………………", False, 8, "c")
+            _txt(st.cell(1, i), a.get("role") or "", True, 8, "c")
+            _txt(st.cell(2, i), "\n\n\n……………………………………", False, 8, "c")
             line = a.get("name") or ""
             if a.get("decision"):
                 line += f"\n{a.get('decision')} {a.get('date') or ''}"
-            _txt(st.cell(2, i), line, False, 8, "c")
+            _txt(st.cell(3, i), line, False, 8, "c")
+        _para(d, "", space=6)
     buf = io.BytesIO()
     d.save(buf)
     return buf.getvalue()

@@ -126,9 +126,9 @@ def table_report(t: dict, settings: dict) -> dict:
     always = ("Wartość oferty wg", "Wartość początkowa", "Wartość ostateczna", "Upusty negocjacyjne", "Łączny upust")
     summary = [row for row in summary if row[0].startswith(always) or any(str(v).strip() for v in row[1])]
     sel_o = t.get("selected_offer")
-    approvers = t.get("approvers") or []
+    approvers = [a for a in (t.get("approvers") or []) if a.get("role") or a.get("name") or a.get("stage")]
     if not approvers:
-        approvers = [{"role": r, "name": ""} for r in settings.get("approver_roles") or []]
+        approvers = [{"stage": e.get("stage") or "", "role": e.get("role") or "", "name": ""} for e in settings.get("default_path") or []]
     footer = {
         "selected_name": contractor_label(sel_o) if sel_o else "",
         "selected_value": t.get("recommended_value"),
@@ -148,6 +148,18 @@ def table_report(t: dict, settings: dict) -> dict:
         "pct": t.get("budget_pct"),
     }
     return {"header": header, "cols": cols, "items": item_rows, "summary": summary, "footer": footer, "totals": totals}
+
+
+def stage_groups(approvers: list) -> list:
+    """Sąsiednie osoby z tym samym etapem -> [(etap, start, liczba)] do scalania nagłówka podpisów."""
+    groups = []
+    for i, a in enumerate(approvers):
+        st = (a.get("stage") or "").strip()
+        if groups and groups[-1][0] == st:
+            groups[-1][2] += 1
+        else:
+            groups.append([st, i, 1])
+    return [tuple(g) for g in groups]
 
 
 def negotiation_report(t: dict, n: dict, settings: dict) -> dict:

@@ -210,6 +210,51 @@ def contact_delete(i):
         return jsonify({"ok": True})
 
 
+# ---------------- osoby (sporządzający, opiniujący, akceptujący) ----------------
+
+PEOPLE_FIELDS = ["name", "position", "department", "email", "phone", "default_stage", "active", "notes"]
+
+
+@app.get("/api/people")
+def people_list():
+    with db.connect() as con:
+        return jsonify(db.rows(con, "SELECT * FROM people ORDER BY active DESC, lower(name)"))
+
+
+@app.post("/api/people")
+def people_create():
+    data = request.get_json(force=True) or {}
+    if not (data.get("name") or "").strip():
+        return err("Podaj imię i nazwisko")
+    with db.connect() as con:
+        i = db.insert(con, "people", {k: data.get(k) for k in PEOPLE_FIELDS if k in data})
+        return jsonify(db.row(con, "SELECT * FROM people WHERE id = ?", (i,)))
+
+
+@app.put("/api/people/<int:i>")
+def people_update(i):
+    data = request.get_json(force=True) or {}
+    with db.connect() as con:
+        db.update(con, "people", i, {k: data.get(k) for k in PEOPLE_FIELDS if k in data})
+        return jsonify(db.row(con, "SELECT * FROM people WHERE id = ?", (i,)))
+
+
+@app.delete("/api/people/<int:i>")
+def people_delete(i):
+    with db.connect() as con:
+        con.execute("DELETE FROM people WHERE id = ?", (i,))
+        st = db.get_settings(con)
+        path = [dict(e, person_id=None) if e.get("person_id") == i else e for e in st.get("default_path") or []]
+        db.save_settings(con, {"default_path": path})
+        return jsonify({"ok": True})
+
+
+@app.get("/api/default-path")
+def default_path():
+    with db.connect() as con:
+        return jsonify(db.build_path(con, db.get_settings(con), request.args.get("responsible") or ""))
+
+
 # ---------------- rejestry publiczne ----------------
 
 @app.get("/api/gov/nip/<nip>")
@@ -327,7 +372,7 @@ def table_create():
         from datetime import date
 
         p.setdefault("table_date", date.today().isoformat())
-        p["approvers"] = json.dumps(data.get("approvers") or [{"role": r, "name": ""} for r in st.get("approver_roles") or []], ensure_ascii=False)
+        p["approvers"] = json.dumps(data.get("approvers") or db.build_path(con, st, p.get("responsible") or ""), ensure_ascii=False)
         p["created_at"] = p["updated_at"] = db.now()
         tid = db.insert(con, "tables", p)
         db.insert(con, "items", {"table_id": tid, "pos": 1, "description": "", "unit": "kpl", "qty": 1})
