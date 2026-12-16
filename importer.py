@@ -189,7 +189,7 @@ def _parse_sap(g, kontr):
         r = x[0] + 1
         while (r, 8) in g:
             dt = g.get((r, 19))
-            approvers.append({"role": _s(g.get((r, 8))), "name": _s(g.get((r, 12))), "decision": _s(g.get((r, 16))), "date": dt.strftime("%Y-%m-%d %H:%M") if isinstance(dt, datetime) else _s(dt)})
+            approvers.append({"stage": "Akceptuje", "role": _s(g.get((r, 8))), "name": _s(g.get((r, 12))), "decision": _s(g.get((r, 16))), "date": dt.strftime("%Y-%m-%d %H:%M") if isinstance(dt, datetime) else _s(dt)})
             r += 1
     tp["approvers"] = approvers
     # dane z arkusza Kontrahenci
@@ -310,7 +310,9 @@ def _parse_simple(g):
             role = _s(g.get((r, cc)))
             if role:
                 name = next((_s(g.get((rr, cc))) for rr in range(r + 1, r + 4) if g.get((rr, cc))), "")
-                approvers.append({"role": role.split("/")[0].strip() if "/" in role else role, "name": name})
+                pos = role.split("/")[0].strip() if "/" in role else role
+                stage = "Sporządził" if not approvers and "SPECJALISTA" in pos.upper() else ("Zatwierdza" if "GENERALNY" in pos.upper() or "ZARZĄD" in pos.upper() else "Akceptuje")
+                approvers.append({"stage": stage, "role": pos.capitalize() if pos.isupper() else pos, "name": name})
     tp["approvers"] = approvers
     return tp, offers, items, sel_name
 

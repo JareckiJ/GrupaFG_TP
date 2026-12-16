@@ -129,6 +129,18 @@ CREATE TABLE IF NOT EXISTS prices (
     PRIMARY KEY (offer_id, item_id)
 );
 
+CREATE TABLE IF NOT EXISTS people (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    position TEXT,
+    department TEXT,
+    email TEXT,
+    phone TEXT,
+    default_stage TEXT,
+    active INTEGER DEFAULT 1,
+    notes TEXT
+);
+
 CREATE TABLE IF NOT EXISTS negotiations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     table_id INTEGER NOT NULL REFERENCES tables(id) ON DELETE CASCADE,
@@ -162,6 +174,15 @@ DEFAULT_SETTINGS = {
         "Dyrektor Operacyjny",
         "Dyrektor Generalny",
     ],
+    "approval_stages": ["Sporządził", "Akceptuje", "Opiniuje / akceptuje", "Zatwierdza"],
+    "default_path": [
+        {"stage": "Sporządził", "role": "", "person_id": None},
+        {"stage": "Akceptuje", "role": "Kierownik Budowy", "person_id": None},
+        {"stage": "Akceptuje", "role": "Kierownik Projektu", "person_id": None},
+        {"stage": "Opiniuje / akceptuje", "role": "Dyrektor Działu Drogowego", "person_id": None},
+        {"stage": "Opiniuje / akceptuje", "role": "Dyrektor", "person_id": None},
+        {"stage": "Zatwierdza", "role": "Zarząd Spółki", "person_id": None},
+    ],
     "qualification_statuses": [
         "brak kwalifikacji",
         'kwalifikacja wstępna "W"',
@@ -170,6 +191,25 @@ DEFAULT_SETTINGS = {
     ],
     "statuses": ["Robocza", "Zapytania wysłane", "W negocjacjach", "Do akceptacji", "Zatwierdzona", "Odrzucona", "Anulowana"],
 }
+
+
+def build_path(con, settings: dict, responsible: str = "") -> list:
+    """Ścieżka akceptacji dla nowej TP na podstawie ścieżki domyślnej z ustawień."""
+    out = []
+    for e in settings.get("default_path") or []:
+        person = None
+        if e.get("person_id"):
+            person = row(con, "SELECT * FROM people WHERE id = ?", (e["person_id"],))
+        name = person["name"] if person else ""
+        role = e.get("role") or (person["position"] if person else "") or ""
+        if not name and e.get("stage") == "Sporządził" and responsible:
+            name = responsible
+            pr = row(con, "SELECT * FROM people WHERE lower(name) = lower(?)", (responsible,))
+            if pr:
+                role = role or pr.get("position") or ""
+                person = pr
+        out.append({"stage": e.get("stage") or "", "role": role, "name": name, "person_id": person["id"] if person else None, "decision": "", "date": ""})
+    return out
 
 
 def now() -> str:

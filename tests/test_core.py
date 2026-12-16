@@ -111,3 +111,26 @@ def test_mf_url_and_exception():
         except gov_api.ApiError as e:
             assert "WL-113" in str(e)
     assert calls[0].startswith("https://wykazpodatnikowvat.mf.gov.pl/api/search/nip/5252776636?date=")
+
+
+def test_default_path_and_stage_groups():
+    db.init()
+    with db.connect() as con:
+        pid = db.insert(con, "people", {"name": "Anna Nowak", "position": "Kierownik Budowy", "active": 1})
+        st = db.get_settings(con)
+        path = st["default_path"]
+        path[1]["person_id"] = pid
+        db.save_settings(con, {"default_path": path})
+        built = db.build_path(con, db.get_settings(con), "Jan Kowalski")
+    assert [a["stage"] for a in built] == ["Sporządził", "Akceptuje", "Akceptuje", "Opiniuje / akceptuje", "Opiniuje / akceptuje", "Zatwierdza"]
+    assert built[0]["name"] == "Jan Kowalski"
+    assert built[1]["name"] == "Anna Nowak" and built[1]["role"] == "Kierownik Budowy"
+    assert report_data.stage_groups(built) == [("Sporządził", 0, 1), ("Akceptuje", 1, 2), ("Opiniuje / akceptuje", 3, 2), ("Zatwierdza", 5, 1)]
+    with db.connect() as con:
+        tid = _make_table()
+        db.update(con, "tables", tid, {"approvers": __import__("json").dumps(built, ensure_ascii=False)})
+        t = calc.load_table(con, tid)
+        rep = report_data.table_report(t, db.get_settings(con))
+        assert export_pdf.table_pdf(rep)[:4] == b"%PDF"
+        assert export_docx.table_docx(rep)[:2] == b"PK"
+        assert export_xlsx.table_xlsx(rep, t)[:2] == b"PK"

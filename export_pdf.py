@@ -13,7 +13,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from report_data import money, pct, qty
+from report_data import money, pct, qty, stage_groups
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 _registered = False
@@ -217,22 +217,29 @@ def table_pdf(rep: dict) -> bytes:
     ft.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.3, GRID)]))
     story += [Spacer(1, 3 * mm), ft, Spacer(1, 8 * mm)]
 
-    # podpisy
-    ap = f["approvers"]
-    if ap:
-        cw = W / len(ap)
+    # podpisy – pogrupowane wg etapów (sporządził / akceptuje / opiniuje / zatwierdza)
+    ap_all = f["approvers"]
+    for start in range(0, len(ap_all), 7):
+        ap = ap_all[start:start + 7]
+        cw = W / max(len(ap), 4)
+        stl = ParagraphStyle("sg", parent=st["hw"], fontSize=7.5, leading=9)
         sig = [
+            [""] * len(ap),
             [Paragraph(_esc(a.get("role") or ""), ParagraphStyle("sr", parent=st["ccb"], fontSize=7.5, leading=9)) for a in ap],
             [Spacer(1, 12 * mm) for _ in ap],
             [Paragraph("……………………………………", st["cc"]) for _ in ap],
             [Paragraph(_esc(a.get("name") or ""), st["cc"]) for a in ap],
         ]
-        dec = [a for a in ap if a.get("decision")]
-        if dec:
+        if any(a.get("decision") for a in ap):
             sig.append([Paragraph(_esc(" ".join(x for x in [a.get("decision") or "", a.get("date") or ""] if x)), st["cc"]) for a in ap])
+        sty = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOX", (0, 0), (-1, -1), 0.4, GRID)]
+        for stage, i0, cnt in stage_groups(ap):
+            sig[0][i0] = Paragraph(_esc(stage.upper()), stl)
+            sty += [("SPAN", (i0, 0), (i0 + cnt - 1, 0)), ("BACKGROUND", (i0, 0), (i0 + cnt - 1, 0), HEAD_BG),
+                    ("BOX", (i0, 0), (i0 + cnt - 1, -1), 0.4, GRID)]
         stt = Table(sig, colWidths=[cw] * len(ap))
-        stt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
-        story.append(KeepTogether([stt]))
+        stt.setStyle(TableStyle(sty))
+        story.append(KeepTogether([stt, Spacer(1, 4 * mm)]))
 
     doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
     return buf.getvalue()

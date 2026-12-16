@@ -9,6 +9,14 @@ const num = v => { if (v === null || v === undefined) return null; const s = Str
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 
 let SETTINGS = {};
+let PEOPLE = [];
+const stages = () => SETTINGS.approval_stages || ['Sporządził', 'Akceptuje', 'Opiniuje / akceptuje', 'Zatwierdza'];
+async function loadPeople() {
+  try { PEOPLE = await api('/api/people'); } catch (e) { PEOPLE = []; }
+  const dl = document.getElementById('peoplelist');
+  if (dl) dl.innerHTML = PEOPLE.filter(p => p.active).map(p => `<option value="${esc(p.name)}">${esc(p.position || '')}</option>`).join('');
+}
+const personByName = n => PEOPLE.find(p => p.name.trim().toLowerCase() === String(n || '').trim().toLowerCase());
 
 async function api(path, opt = {}) {
   const o = {headers: {}, ...opt};
@@ -46,6 +54,7 @@ async function route() {
     else if (h.startsWith('kontrahent-')) await viewContractor(+h.slice(11));
     else if (h === 'kontrahenci') await viewContractors();
     else if (h === 'ustawienia') await viewSettings();
+    else if (h === 'osoby') await viewPeople();
     else await viewTables();
   } catch (e) { $('#view').innerHTML = `<div class="card">Błąd: ${esc(e.message)}</div>`; }
 }
@@ -96,7 +105,7 @@ function newTableDialog() {
     ${field('Budowa / kontrakt', 'contract_name', SETTINGS.last_contract || '')}
     ${field('Nr zadania', 'task_number', SETTINGS.last_task || '')}
     ${field('Produkt / grupa', 'product', '')}
-    ${field('Osoba odpowiedzialna', 'responsible', SETTINGS.last_responsible || '')}
+    ${field('Osoba odpowiedzialna / sporządzający', 'responsible', SETTINGS.last_responsible || '', 'text', 'list="peoplelist"')}
   </div><div class="row" style="margin-top:14px"><span class="spacer"></span><button type="button" id="nfc">Anuluj</button><button class="p">Utwórz</button></div></form>`);
   $('#nfc').onclick = closeModal;
   $('#nf').onsubmit = async e => {
@@ -225,7 +234,7 @@ function renderTable() {
     ${field('Produkt / grupa', 'product', t.product)}
     ${field('Rejon', 'region', t.region)}
     ${field('Typ zakupu', 'purchase_type', t.purchase_type)}
-    ${field('Osoba odpowiedzialna', 'responsible', t.responsible)}
+    ${field('Osoba odpowiedzialna', 'responsible', t.responsible, 'text', 'list="peoplelist"')}
     ${field('Data tabeli', 'table_date', t.table_date, 'date')}
     ${field('Termin składania ofert', 'offers_deadline', t.offers_deadline, 'date')}
     ${field('Waluta', 'currency', t.currency)}
@@ -275,9 +284,9 @@ function renderTable() {
     <label class="f wide">Uwagi<textarea name="comments">${esc(t.comments)}</textarea></label>
   </div>
   <h3>Ścieżka akceptacji (podpisy na wydruku)</h3>
-  <table class="list" id="appr"><thead><tr><th>Stanowisko</th><th>Imię i nazwisko</th><th>Decyzja</th><th>Data</th><th></th></tr></thead><tbody>
-  ${(t.approvers || []).map((a, i) => `<tr><td><input data-ap="${i}" data-af="role" value="${esc(a.role)}"></td><td><input data-ap="${i}" data-af="name" value="${esc(a.name)}"></td><td><select data-ap="${i}" data-af="decision">${opts(['', 'Akceptacja', 'Odrzucenie', 'Do poprawy'], a.decision)}</select></td><td><input type="date" data-ap="${i}" data-af="date" value="${esc((a.date || '').slice(0, 10))}"></td><td><button class="s d" data-delap="${i}">✕</button></td></tr>`).join('')}
-  </tbody></table><button class="s" id="addap" style="margin-top:6px">+ Osoba</button>
+  <div class="scroll"><table class="list" id="appr"><thead><tr><th>Etap</th><th>Stanowisko</th><th>Imię i nazwisko</th><th>Decyzja</th><th>Data</th><th></th></tr></thead><tbody>
+  ${(t.approvers || []).map((a, i) => `<tr><td><select data-ap="${i}" data-af="stage" style="min-width:150px">${opts(['', ...stages()], a.stage || '')}</select></td><td><input data-ap="${i}" data-af="role" value="${esc(a.role)}"></td><td><input data-ap="${i}" data-af="name" list="peoplelist" value="${esc(a.name)}" placeholder="wybierz lub wpisz"></td><td><select data-ap="${i}" data-af="decision">${opts(['', 'Akceptacja', 'Pozytywna opinia', 'Negatywna opinia', 'Odrzucenie', 'Do poprawy', 'Zatwierdzenie'], a.decision)}</select></td><td><input type="date" data-ap="${i}" data-af="date" value="${esc((a.date || '').slice(0, 10))}"></td><td style="white-space:nowrap"><button class="s" data-mvap="${i}:-1" title="W górę">▲</button><button class="s" data-mvap="${i}:1" title="W dół">▼</button><button class="s d" data-delap="${i}">✕</button></td></tr>`).join('')}
+  </tbody></table></div><div class="row" style="margin-top:6px"><button class="s" id="addap">+ Osoba</button><button class="s" id="defap">Wczytaj ścieżkę domyślną</button><a class="small" href="#osoby">Słownik osób</a></div>
   </div>
 
   <h2>Protokoły z negocjacji</h2>
@@ -344,9 +353,28 @@ function bindTable() {
     if (el.name) { t[el.name] = el.value; touch(); return; }
     if (el.dataset.ap !== undefined) { t.approvers[+el.dataset.ap][el.dataset.af] = el.value; touch(); }
   });
-  $('#ftr').addEventListener('change', e => { const el = e.target; if (el.dataset.ap !== undefined) { t.approvers[+el.dataset.ap][el.dataset.af] = el.value; touch(); } });
-  $('#addap').onclick = () => { t.approvers = t.approvers || []; t.approvers.push({role: '', name: ''}); saveTable(true); };
+  $('#ftr').addEventListener('change', e => {
+    const el = e.target; if (el.dataset.ap === undefined) return;
+    const a = t.approvers[+el.dataset.ap]; a[el.dataset.af] = el.value;
+    if (el.dataset.af === 'name') {
+      const p = personByName(el.value);
+      a.person_id = p ? p.id : null;
+      if (p && !a.role && p.position) { a.role = p.position; $(`[data-ap="${el.dataset.ap}"][data-af="role"]`).value = p.position; }
+      if (p && !a.stage && p.default_stage) { a.stage = p.default_stage; $(`[data-ap="${el.dataset.ap}"][data-af="stage"]`).value = p.default_stage; }
+    }
+    touch();
+  });
+  $('#addap').onclick = () => { t.approvers = t.approvers || []; t.approvers.push({stage: '', role: '', name: ''}); saveTable(true); };
+  $('#defap').onclick = async () => {
+    if ((t.approvers || []).some(a => a.name || a.decision) && !confirmBox('Zastąpić obecną ścieżkę akceptacji ścieżką domyślną z ustawień?')) return;
+    t.approvers = await api('/api/default-path?responsible=' + encodeURIComponent(t.responsible || '')); saveTable(true);
+  };
   $$('[data-delap]').forEach(b => b.onclick = () => { t.approvers.splice(+b.dataset.delap, 1); saveTable(true); });
+  $$('[data-mvap]').forEach(b => b.onclick = () => {
+    const [i, d] = b.dataset.mvap.split(':').map(Number), j = i + d;
+    if (j < 0 || j >= t.approvers.length) return;
+    [t.approvers[i], t.approvers[j]] = [t.approvers[j], t.approvers[i]]; saveTable(true);
+  });
 
   const cmp = $('#cmp');
   cmp.addEventListener('input', e => {
@@ -642,9 +670,38 @@ async function viewContractor(id) {
   $('#addct').onclick = async () => { await api(`/api/contractors/${id}/contacts`, {method: 'POST', body: {name: '', is_primary: c.contacts.length ? 0 : 1}}); viewContractor(id); };
 }
 
+/* ---------------- osoby ---------------- */
+async function viewPeople() {
+  await loadPeople();
+  $('#view').innerHTML = `<div class="row"><h1>Osoby</h1><span class="spacer"></span><button class="p" id="padd">+ Osoba</button></div>
+  <p class="muted">Słownik osób sporządzających, opiniujących, akceptujących i zatwierdzających tabele porównawcze. Zmiany zapisują się od razu.</p>
+  <div class="card scroll" style="padding:0"><table class="list" id="pl"><thead><tr><th>Imię i nazwisko</th><th>Stanowisko</th><th>Dział</th><th>E-mail</th><th>Telefon</th><th>Etap domyślny</th><th>Aktywna</th><th></th></tr></thead><tbody>
+  ${PEOPLE.map(p => `<tr data-id="${p.id}"><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="position" value="${esc(p.position)}"></td><td><input data-k="department" value="${esc(p.department)}"></td><td><input data-k="email" value="${esc(p.email)}"></td><td><input data-k="phone" value="${esc(p.phone)}"></td><td><select data-k="default_stage">${opts(['', ...stages()], p.default_stage || '')}</select></td><td><input type="checkbox" data-k="active" style="width:auto" ${p.active ? 'checked' : ''}></td><td><button class="s d" data-del="${p.id}">✕</button></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Brak osób – dodaj pierwszą.</td></tr>'}
+  </tbody></table></div>`;
+  $('#padd').onclick = () => {
+    modal(`<h2 style="margin-top:0">Nowa osoba</h2><form id="pf"><div class="grid">
+      ${field('Imię i nazwisko', 'name', '', 'text', 'required')}${field('Stanowisko', 'position', '')}${field('Dział', 'department', '')}${field('E-mail', 'email', '', 'email')}${field('Telefon', 'phone', '')}
+      <label class="f">Etap domyślny<select name="default_stage">${opts(['', ...stages()], '')}</select></label></div>
+      <div class="row" style="margin-top:14px"><span class="spacer"></span><button type="button" id="pfc">Anuluj</button><button class="p">Dodaj</button></div></form>`);
+    $('#pfc').onclick = closeModal;
+    $('#pf').onsubmit = async e => { e.preventDefault(); const d = formData(e.target); d.active = 1; try { await api('/api/people', {method: 'POST', body: d}); closeModal(); viewPeople(); } catch (err) { toast(err.message, true); } };
+  };
+  $('#pl').addEventListener('change', async e => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return;
+    const k = e.target.dataset.k, v = e.target.type === 'checkbox' ? (e.target.checked ? 1 : 0) : e.target.value;
+    try { await api('/api/people/' + tr.dataset.id, {method: 'PUT', body: {[k]: v}}); toast('Zapisano'); loadPeople(); } catch (err) { toast(err.message, true); }
+  });
+  $('#pl').addEventListener('click', async e => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    if (!confirmBox('Usunąć osobę ze słownika? Tabele, w których występuje, zachowają jej nazwisko.')) return;
+    await api('/api/people/' + b.dataset.del, {method: 'DELETE'}); viewPeople();
+  });
+}
+
 /* ---------------- ustawienia ---------------- */
 async function viewSettings() {
   const s = SETTINGS = await api('/api/settings');
+  await loadPeople();
   $('#view').innerHTML = `<h1>Ustawienia</h1>
   <form id="sf"><div class="card"><h2 style="margin-top:0">Firma (Zamawiający)</h2><div class="grid">
     ${field('Nazwa firmy', 'company_name', s.company_name)}${field('Adres', 'company_address', s.company_address)}${field('NIP', 'company_nip', s.company_nip)}
@@ -652,14 +709,38 @@ async function viewSettings() {
   <div class="card"><h2 style="margin-top:0">Wartości domyślne</h2><div class="grid">
     ${field('Waluta', 'default_currency', s.default_currency)}${field('Forma płatności', 'default_payment_form', s.default_payment_form)}${field('Termin płatności', 'default_payment_term', s.default_payment_term)}
     <label class="f wide">Domyślne uzasadnienie wyboru<textarea name="default_justification">${esc(s.default_justification)}</textarea></label>
-    <label class="f wide">Ścieżka akceptacji – stanowiska do podpisu (po jednym w wierszu)<textarea name="approver_roles" style="min-height:110px">${esc((s.approver_roles || []).join('\n'))}</textarea></label>
+    <label class="f wide">Etapy ścieżki akceptacji (po jednym w wierszu)<textarea name="approval_stages">${esc(stages().join('\n'))}</textarea></label>
     <label class="f wide">Statusy kwalifikacji kontrahentów (po jednym w wierszu)<textarea name="qualification_statuses">${esc((s.qualification_statuses || []).join('\n'))}</textarea></label>
   </div></div>
+  <div class="card"><h2 style="margin-top:0">Domyślna ścieżka akceptacji</h2>
+    <p class="muted small">Ta lista trafia do każdej nowej tabeli. Pusta osoba przy etapie „Sporządził” zostanie uzupełniona osobą odpowiedzialną z TP. Osoby dodasz w zakładce <a href="#osoby">Osoby</a>.</p>
+    <table class="list" id="dpath"><thead><tr><th>Etap</th><th>Stanowisko</th><th>Osoba</th><th></th></tr></thead><tbody></tbody></table>
+    <button type="button" class="s" id="dpadd" style="margin-top:6px">+ Pozycja</button></div>
   <div class="row"><button class="p">Zapisz ustawienia</button><span class="spacer"></span><a class="btn" href="/api/backup">Pobierz kopię zapasową bazy</a></div></form>`;
+  let path = JSON.parse(JSON.stringify(s.default_path || []));
+  const drawPath = () => {
+    $('#dpath tbody').innerHTML = path.map((e, i) => `<tr><td><select name="dp_s${i}" data-dp="${i}" data-k="stage">${opts(['', ...stages()], e.stage)}</select></td><td><input name="dp_r${i}" data-dp="${i}" data-k="role" value="${esc(e.role)}"></td><td><select name="dp_p${i}" data-dp="${i}" data-k="person_id"><option value="">— do uzupełnienia w TP —</option>${opts(PEOPLE.filter(p => p.active).map(p => [p.id, p.name + (p.position ? ' – ' + p.position : '')]), e.person_id || '')}</select></td><td style="white-space:nowrap"><button type="button" class="s" data-dm="${i}:-1">▲</button><button type="button" class="s" data-dm="${i}:1">▼</button><button type="button" class="s d" data-dd="${i}">✕</button></td></tr>`).join('');
+  };
+  drawPath();
+  $('#dpath').addEventListener('change', e => {
+    const el = e.target; if (el.dataset.dp === undefined) return;
+    const x = path[+el.dataset.dp];
+    x[el.dataset.k] = el.dataset.k === 'person_id' ? (el.value ? +el.value : null) : el.value;
+    if (el.dataset.k === 'person_id' && x.person_id && !x.role) { const p = PEOPLE.find(q => q.id === x.person_id); if (p) { x.role = p.position || ''; drawPath(); } }
+  });
+  $('#dpath').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.dd !== undefined) path.splice(+b.dataset.dd, 1);
+    if (b.dataset.dm) { const [i, d] = b.dataset.dm.split(':').map(Number), j = i + d; if (j >= 0 && j < path.length) [path[i], path[j]] = [path[j], path[i]]; }
+    drawPath();
+  });
+  $('#dpadd').onclick = () => { path.push({stage: stages()[1] || '', role: '', person_id: null}); drawPath(); };
   $('#sf').onsubmit = async e => {
     e.preventDefault();
     const d = formData(e.target);
-    d.approver_roles = d.approver_roles.split('\n').map(x => x.trim()).filter(Boolean);
+    d.approval_stages = d.approval_stages.split('\n').map(x => x.trim()).filter(Boolean);
+    d.default_path = path;
+    Object.keys(d).filter(k => k.startsWith('dp_')).forEach(k => delete d[k]);
     d.qualification_statuses = d.qualification_statuses.split('\n').map(x => x.trim()).filter(Boolean);
     SETTINGS = await api('/api/settings', {method: 'PUT', body: d}); toast('Zapisano ustawienia');
   };
@@ -668,5 +749,5 @@ async function viewSettings() {
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (TP.t && location.hash.startsWith('#tp-')) saveTable(); } });
 window.addEventListener('beforeunload', e => { if (TP.dirty && TP.t) { saveTable(); e.preventDefault(); e.returnValue = ''; } });
 
-(async () => { try { SETTINGS = await api('/api/settings'); } catch (e) { /* */ } route(); })();
+(async () => { try { SETTINGS = await api('/api/settings'); } catch (e) { /* */ } await loadPeople(); route(); })();
 }
